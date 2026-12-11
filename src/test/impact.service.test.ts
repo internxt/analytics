@@ -909,6 +909,36 @@ describe('trackPaymentConversion - additional coverage', () => {
       }),
     );
   });
+
+  it('When the buyer did not come through a postback partner, then the conversion event carries no partner data', async () => {
+    const axiosSpy = vi.spyOn(axios, 'post').mockResolvedValue({});
+
+    await trackPaymentConversion(buyer);
+
+    const callArgs = axiosSpy.mock.calls[0][1] as Record<string, unknown>;
+    expect(callArgs).not.toHaveProperty('aff_click_id');
+    expect(callArgs).not.toHaveProperty('subid');
+  });
+
+  it('When the buyer arrived through a postback partner, then the click id and sub id of its link travel with the conversion event', async () => {
+    const getCookieMock = await import('../utils/cookies');
+    vi.mocked(getCookieMock.getCookie).mockImplementation((key) => {
+      if (key === 'impactSource') return 'ads';
+      if (key === 'impactAnonymousId') return 'anon_id';
+      if (key === 'postbackClickId') return encodeURIComponent('click id/42');
+      if (key === 'postbackSubId') return 'sub_7';
+      return '';
+    });
+    const axiosSpy = vi.spyOn(axios, 'post').mockResolvedValue({});
+
+    await trackPaymentConversion(buyer);
+
+    const callArgs = axiosSpy.mock.calls[0][1] as { properties: Record<string, unknown> } & Record<string, unknown>;
+    expect(callArgs).toHaveProperty('aff_click_id', 'click id/42');
+    expect(callArgs).toHaveProperty('subid', 'sub_7');
+    expect(callArgs.properties).not.toHaveProperty('aff_click_id');
+    expect(callArgs.properties).not.toHaveProperty('subid');
+  });
 });
 
 describe('handleImpactDTCCheckout - additional coverage', () => {

@@ -1,3 +1,7 @@
+import type { PostbackPartner } from './types';
+
+export type PostbackPartnersConfig = Record<string, PostbackPartner>;
+
 export interface AnalyticsConfig {
   isProduction: boolean;
   impactApiUrl: string;
@@ -5,6 +9,7 @@ export interface AnalyticsConfig {
   recaptchaV3Key: string;
   gaId?: string;
   gaConversionTag?: string;
+  postbackPartners?: PostbackPartnersConfig;
   onError?: (error: unknown) => void;
 }
 

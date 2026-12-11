@@ -3,6 +3,7 @@ import type { PurchaseBuyer } from '../types';
 import gaService from './ga.service';
 import { trackPaymentConversion } from './impact.service';
 import metaService from './meta.service';
+import { sendPurchasePostback } from './partnerPostback.service';
 
 export const sendPurchaseEvents = async (buyer: PurchaseBuyer | null): Promise<void> => {
   if (!getAnalyticsConfig().isProduction) {
@@ -19,4 +20,5 @@ export const sendPurchaseEvents = async (buyer: PurchaseBuyer | null): Promise<v
 
   gaService.trackPurchase(buyer);
   await trackPaymentConversion(buyer);
+  await sendPurchasePostback();
 };
