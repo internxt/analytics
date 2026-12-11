@@ -9,6 +9,7 @@ import { getCookie, setImpactCookies } from '../utils/cookies';
 import { getProductAmount } from '../utils/price';
 import { bytesToString } from '../utils/size';
 import { sendAddShoppersConversion } from './addShoppers.services';
+import { getPostbackClickId, getPostbackSubId } from './partnerPostback.service';
 
 /**
  * Stores relevant payment data in local storage to be retrieved later,
@@ -167,6 +168,8 @@ export async function trackPaymentConversion({ id: buyerId, email: buyerEmail }:
     const IMPACT_API = getAnalyticsConfig().impactApiUrl;
     const anonymousID = getCookie('impactAnonymousId') || uuidV4();
     const source = getCookie('impactSource') || localStorageService.get(AnalyticsStorageKey.ImpactSource);
+    const affiliateClickId = getPostbackClickId();
+    const subId = getPostbackSubId();
 
     const IMPACT_COUPON_WHITELIST = [
       'CNINTERNXT',
@@ -201,6 +204,8 @@ export async function trackPaymentConversion({ id: buyerId, email: buyerEmail }:
           userId: buyerId,
           type: 'track',
           event: 'Payment Conversion',
+          ...(affiliateClickId && { aff_click_id: affiliateClickId }),
+          ...(subId && { subid: subId }),
         });
       } catch (error) {
         reportError(error);
