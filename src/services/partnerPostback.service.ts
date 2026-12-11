@@ -91,6 +91,7 @@ export function capturePostbackPartner(
     return;
   }
 
+  clearPostbackCookies();
   setPostbackCookie(PARTNER_COOKIE, partner.utmSource);
 
   if (affiliateClickId) {
@@ -132,8 +133,7 @@ export async function sendPurchasePostback(): Promise<void> {
       postbackUrl.searchParams.set(param, value);
     }
 
-    // await fetch(postbackUrl.toString(), { method: 'GET', mode: 'no-cors', keepalive: true });
-    console.log('The url to send is: ' + postbackUrl.toString);
+    await fetch(postbackUrl.toString(), { method: 'GET', mode: 'no-cors', keepalive: true });
   } catch (error) {
     reportError(error);
   } finally {
