@@ -917,16 +917,27 @@ describe('trackPaymentConversion - additional coverage', () => {
 
     const callArgs = axiosSpy.mock.calls[0][1] as Record<string, unknown>;
     expect(callArgs).not.toHaveProperty('aff_click_id');
-    expect(callArgs).not.toHaveProperty('subid');
+    expect(callArgs).not.toHaveProperty('subId');
   });
 
-  it('When the buyer arrived through a postback partner, then the click id and sub id of its link travel with the conversion event', async () => {
+  it('When the buyer arrived through a postback partner and paid with its coupon, then the click id and sub id of its link travel with the conversion event', async () => {
+    configureAnalytics({
+      isProduction: true,
+      impactApiUrl: mockImpactApiUrl,
+      websiteUrl: '',
+      recaptchaV3Key: '',
+      onError: onErrorMock,
+      postbackPartners: {
+        S42MF2: { couponCode: promoCode.codeName, postbackUrl: '', cpaAmountByPriceId: {}, params: {} },
+      },
+    });
     const getCookieMock = await import('../utils/cookies');
     vi.mocked(getCookieMock.getCookie).mockImplementation((key) => {
       if (key === 'impactSource') return 'ads';
       if (key === 'impactAnonymousId') return 'anon_id';
-      if (key === 'postbackClickId') return encodeURIComponent('click id/42');
-      if (key === 'postbackSubId') return 'sub_7';
+      if (key === 'postbackPartner_s42mf2') return 'S42MF2';
+      if (key === 'postbackClickId_s42mf2') return encodeURIComponent('click id/42');
+      if (key === 'postbackSubId_s42mf2') return 'sub_7';
       return '';
     });
     const axiosSpy = vi.spyOn(axios, 'post').mockResolvedValue({});
@@ -935,9 +946,9 @@ describe('trackPaymentConversion - additional coverage', () => {
 
     const callArgs = axiosSpy.mock.calls[0][1] as { properties: Record<string, unknown> } & Record<string, unknown>;
     expect(callArgs).toHaveProperty('aff_click_id', 'click id/42');
-    expect(callArgs).toHaveProperty('subid', 'sub_7');
+    expect(callArgs).toHaveProperty('subId', 'sub_7');
     expect(callArgs.properties).not.toHaveProperty('aff_click_id');
-    expect(callArgs.properties).not.toHaveProperty('subid');
+    expect(callArgs.properties).not.toHaveProperty('subId');
   });
 });
 

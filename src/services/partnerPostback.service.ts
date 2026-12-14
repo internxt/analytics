@@ -8,6 +8,10 @@ const PARTNER_COOKIE = 'postbackPartner';
 const CLICK_ID_COOKIE = 'postbackClickId';
 const SUB_ID_COOKIE = 'postbackSubId';
 
+function partnerCookie(cookieName: string, utmSource: string): string {
+  return `${cookieName}_${utmSource.toLowerCase()}`;
+}
+
 function findPartnerByUtmSource(utmSource: string | null | undefined): ActivePostbackPartner | undefined {
   if (!utmSource) {
     return undefined;
@@ -15,6 +19,23 @@ function findPartnerByUtmSource(utmSource: string | null | undefined): ActivePos
 
   const partners = Object.entries(getAnalyticsConfig().postbackPartners ?? {});
   const match = partners.find(([source]) => source.toLowerCase() === utmSource.toLowerCase());
+  if (!match) {
+    return undefined;
+  }
+
+  const [partnerUtmSource, settings] = match;
+  return { utmSource: partnerUtmSource, ...settings };
+}
+
+function findPartnerByCoupon(couponCode: string | null): ActivePostbackPartner | undefined {
+  if (!couponCode) {
+    return undefined;
+  }
+
+  const partners = Object.entries(getAnalyticsConfig().postbackPartners ?? {});
+  const match = partners.find(
+    ([source, settings]) => isPartnerCoupon(settings, couponCode) && getCookie(partnerCookie(PARTNER_COOKIE, source)),
+  );
   if (!match) {
     return undefined;
   }
@@ -35,8 +56,10 @@ function setPostbackCookie(cookieName: string, value: string): void {
 }
 
 function clearPostbackCookies(): void {
-  for (const cookieName of [PARTNER_COOKIE, CLICK_ID_COOKIE, SUB_ID_COOKIE]) {
-    document.cookie = `${cookieName}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;Path=/;Secure`;
+  for (const utmSource of Object.keys(getAnalyticsConfig().postbackPartners ?? {})) {
+    for (const cookieName of [PARTNER_COOKIE, CLICK_ID_COOKIE, SUB_ID_COOKIE]) {
+      document.cookie = `${partnerCookie(cookieName, utmSource)}=;expires=Thu, 01 Jan 1970 00:00:00 GMT;Path=/;Secure`;
+    }
   }
 }
 
@@ -50,11 +73,13 @@ function isPartnerCoupon(partner: PostbackPartner, couponCode: string | null): b
 }
 
 export function getPostbackClickId(): string | undefined {
-  return getPostbackCookie(CLICK_ID_COOKIE);
+  const partner = findPartnerByCoupon(localStorageService.get(AnalyticsStorageKey.CouponCode));
+  return partner && getPostbackCookie(partnerCookie(CLICK_ID_COOKIE, partner.utmSource));
 }
 
 export function getPostbackSubId(): string | undefined {
-  return getPostbackCookie(SUB_ID_COOKIE);
+  const partner = findPartnerByCoupon(localStorageService.get(AnalyticsStorageKey.CouponCode));
+  return partner && getPostbackCookie(partnerCookie(SUB_ID_COOKIE, partner.utmSource));
 }
 
 const POSTBACK_VALUES: Record<PostbackValue, (partner: PostbackPartner) => string | undefined> = {
@@ -91,25 +116,21 @@ export function capturePostbackPartner(
     return;
   }
 
-  setPostbackCookie(PARTNER_COOKIE, partner.utmSource);
+  setPostbackCookie(partnerCookie(PARTNER_COOKIE, partner.utmSource), partner.utmSource);
 
   if (affiliateClickId) {
-    setPostbackCookie(CLICK_ID_COOKIE, affiliateClickId);
+    setPostbackCookie(partnerCookie(CLICK_ID_COOKIE, partner.utmSource), affiliateClickId);
   }
 
   if (subId) {
-    setPostbackCookie(SUB_ID_COOKIE, subId);
+    setPostbackCookie(partnerCookie(SUB_ID_COOKIE, partner.utmSource), subId);
   }
 }
 
 export async function sendPurchasePostback(): Promise<void> {
-  const partner = findPartnerByUtmSource(getCookie(PARTNER_COOKIE));
-  if (!partner) {
-    return;
-  }
-
   try {
-    if (!isPartnerCoupon(partner, localStorageService.get(AnalyticsStorageKey.CouponCode))) {
+    const partner = findPartnerByCoupon(localStorageService.get(AnalyticsStorageKey.CouponCode));
+    if (!partner) {
       return;
     }
 

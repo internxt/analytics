@@ -205,7 +205,7 @@ export async function trackPaymentConversion({ id: buyerId, email: buyerEmail }:
           type: 'track',
           event: 'Payment Conversion',
           ...(affiliateClickId && { aff_click_id: affiliateClickId }),
-          ...(subId && { subid: subId }),
+          ...(subId && { subId }),
         });
       } catch (error) {
         reportError(error);

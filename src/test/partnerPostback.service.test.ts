@@ -32,6 +32,12 @@ const AFFILIATE_CLICK_ID = 'click_123';
 const SUB_ID = 'sub_123';
 const EXPIRED_COOKIE_DATE = 'expires=Thu, 01 Jan 1970 00:00:00 GMT';
 const POSTBACK_COOKIES = ['postbackPartner', 'postbackClickId', 'postbackSubId'];
+const OTHER_PARTNER_UTM_SOURCE = 'OTHERAFF';
+const OTHER_PARTNER_COUPON = 'AFFIOFFER';
+const OTHER_PARTNER_POSTBACK_URL = 'https://other-postback.test/track';
+const OTHER_AFFILIATE_CLICK_ID = 'click_other';
+
+const partnerCookie = (cookieName: string, utmSource = PARTNER_UTM_SOURCE) => `${cookieName}_${utmSource.toLowerCase()}`;
 const AGREED_CPA_BY_PLAN = [
   { priceId: 'price_yearly_1', agreedCpa: '180' },
   { priceId: 'price_yearly_2', agreedCpa: '180' },
@@ -53,6 +59,24 @@ const PARTNER: PostbackPartner = {
 const PARTNER_ASKING_FOR_SUB_ID: PostbackPartner = {
   ...PARTNER,
   params: { transaction_id: 'affiliateClickId', subid: 'subId', amount: 'cpaAmount' },
+};
+
+const OTHER_PARTNER: PostbackPartner = {
+  couponCode: OTHER_PARTNER_COUPON,
+  postbackUrl: OTHER_PARTNER_POSTBACK_URL,
+  cpaAmountByPriceId: { [ANY_CAMPAIGN_PLAN]: 50 },
+  params: { click: 'affiliateClickId', payout: 'cpaAmount' },
+};
+
+const PARTNER_LANDING = {
+  [partnerCookie('postbackPartner')]: PARTNER_UTM_SOURCE,
+  [partnerCookie('postbackClickId')]: AFFILIATE_CLICK_ID,
+  [partnerCookie('postbackSubId')]: SUB_ID,
+};
+
+const OTHER_PARTNER_LANDING = {
+  [partnerCookie('postbackPartner', OTHER_PARTNER_UTM_SOURCE)]: OTHER_PARTNER_UTM_SOURCE,
+  [partnerCookie('postbackClickId', OTHER_PARTNER_UTM_SOURCE)]: OTHER_AFFILIATE_CLICK_ID,
 };
 
 const onErrorMock = vi.fn();
@@ -115,30 +139,43 @@ describe('Partner postback service', () => {
     it('When the user comes from a collaborator with its own postback, then the collaborator and the values of its link are remembered for the purchase', () => {
       capturePostbackPartner(PARTNER_UTM_SOURCE, AFFILIATE_CLICK_ID, SUB_ID);
 
-      expect(getWrittenCookie('postbackPartner')).toContain(`postbackPartner=${PARTNER_UTM_SOURCE}`);
-      expect(getWrittenCookie('postbackClickId')).toContain(`postbackClickId=${AFFILIATE_CLICK_ID}`);
-      expect(getWrittenCookie('postbackSubId')).toContain(`postbackSubId=${SUB_ID}`);
+      expect(getWrittenCookie(partnerCookie('postbackPartner'))).toContain(`postbackPartner_s42mf2=${PARTNER_UTM_SOURCE}`);
+      expect(getWrittenCookie(partnerCookie('postbackClickId'))).toContain(`postbackClickId_s42mf2=${AFFILIATE_CLICK_ID}`);
+      expect(getWrittenCookie(partnerCookie('postbackSubId'))).toContain(`postbackSubId_s42mf2=${SUB_ID}`);
     });
 
     it('When the source is written in a different case, then the collaborator is still recognized', () => {
       capturePostbackPartner(PARTNER_UTM_SOURCE.toLowerCase(), AFFILIATE_CLICK_ID, SUB_ID);
 
-      expect(getWrittenCookie('postbackPartner')).toContain(`postbackPartner=${PARTNER_UTM_SOURCE}`);
+      expect(getWrittenCookie(partnerCookie('postbackPartner'))).toContain(`postbackPartner_s42mf2=${PARTNER_UTM_SOURCE}`);
     });
 
     it('When a value carries characters that would break the cookie, then it is stored encoded', () => {
       capturePostbackPartner(PARTNER_UTM_SOURCE, 'a=b;c d', 'x;y');
 
-      expect(getWrittenCookie('postbackClickId')).toContain('postbackClickId=a%3Db%3Bc%20d');
-      expect(getWrittenCookie('postbackSubId')).toContain('postbackSubId=x%3By');
+      expect(getWrittenCookie(partnerCookie('postbackClickId'))).toContain('postbackClickId_s42mf2=a%3Db%3Bc%20d');
+      expect(getWrittenCookie(partnerCookie('postbackSubId'))).toContain('postbackSubId_s42mf2=x%3By');
     });
 
     it('When the link carries only the click id, then only the collaborator and that click are remembered', () => {
       capturePostbackPartner(PARTNER_UTM_SOURCE, AFFILIATE_CLICK_ID, null);
 
-      expect(getWrittenCookie('postbackPartner')).toContain(`postbackPartner=${PARTNER_UTM_SOURCE}`);
-      expect(getWrittenCookie('postbackClickId')).toContain(`postbackClickId=${AFFILIATE_CLICK_ID}`);
-      expect(() => getWrittenCookie('postbackSubId')).toThrow();
+      expect(getWrittenCookie(partnerCookie('postbackPartner'))).toContain(`postbackPartner_s42mf2=${PARTNER_UTM_SOURCE}`);
+      expect(getWrittenCookie(partnerCookie('postbackClickId'))).toContain(`postbackClickId_s42mf2=${AFFILIATE_CLICK_ID}`);
+      expect(() => getWrittenCookie(partnerCookie('postbackSubId'))).toThrow();
+    });
+
+    it('When the user comes from a second collaborator, then only its own cookies are written and the ones of the first are left untouched', () => {
+      configureWithPartners({ [PARTNER_UTM_SOURCE]: PARTNER, [OTHER_PARTNER_UTM_SOURCE]: OTHER_PARTNER });
+      givenCookies(PARTNER_LANDING);
+
+      capturePostbackPartner(OTHER_PARTNER_UTM_SOURCE, OTHER_AFFILIATE_CLICK_ID, null);
+
+      expect(getWrittenCookies()).toHaveLength(2);
+      expect(getWrittenCookie(partnerCookie('postbackClickId', OTHER_PARTNER_UTM_SOURCE))).toContain(
+        `postbackClickId_otheraff=${OTHER_AFFILIATE_CLICK_ID}`,
+      );
+      expect(getWrittenCookies().some((cookie) => cookie.includes('_s42mf2='))).toBe(false);
     });
 
     it('When the collaborator is remembered, then the cookies stay on this host, over HTTPS, for 30 days', () => {
@@ -146,7 +183,7 @@ describe('Partner postback service', () => {
       capturePostbackPartner(PARTNER_UTM_SOURCE, AFFILIATE_CLICK_ID, SUB_ID);
 
       for (const cookieName of POSTBACK_COOKIES) {
-        const cookie = getWrittenCookie(cookieName);
+        const cookie = getWrittenCookie(partnerCookie(cookieName));
         expect(cookie).toContain('Path=/');
         expect(cookie).toContain('Secure');
         expect(cookie).not.toContain('domain=');
@@ -181,14 +218,29 @@ describe('Partner postback service', () => {
 
   describe('getPostbackClickId and getPostbackSubId', () => {
     it('When the values of the link were remembered, then they are read back as they came in the link', () => {
-      givenCookies({ postbackClickId: 'a%3Db%3Bc%20d', postbackSubId: 'x%3By' });
+      givenCookies({
+        [partnerCookie('postbackPartner')]: PARTNER_UTM_SOURCE,
+        [partnerCookie('postbackClickId')]: 'a%3Db%3Bc%20d',
+        [partnerCookie('postbackSubId')]: 'x%3By',
+      });
+      givenStoredPaymentData({ [AnalyticsStorageKey.CouponCode]: PARTNER_COUPON });
 
       expect(getPostbackClickId()).toBe('a=b;c d');
       expect(getPostbackSubId()).toBe('x;y');
     });
 
+    it('When two collaborators were visited, then the coupon used decides whose values are read', () => {
+      configureWithPartners({ [PARTNER_UTM_SOURCE]: PARTNER, [OTHER_PARTNER_UTM_SOURCE]: OTHER_PARTNER });
+      givenCookies({ ...PARTNER_LANDING, ...OTHER_PARTNER_LANDING });
+      givenStoredPaymentData({ [AnalyticsStorageKey.CouponCode]: OTHER_PARTNER_COUPON });
+
+      expect(getPostbackClickId()).toBe(OTHER_AFFILIATE_CLICK_ID);
+      expect(getPostbackSubId()).toBeUndefined();
+    });
+
     it('When nothing was remembered, then there are no values', () => {
       givenCookies({});
+      givenStoredPaymentData({ [AnalyticsStorageKey.CouponCode]: PARTNER_COUPON });
 
       expect(getPostbackClickId()).toBeUndefined();
       expect(getPostbackSubId()).toBeUndefined();
@@ -207,7 +259,7 @@ describe('Partner postback service', () => {
     const expectPostbackCookiesCleared = () => {
       const writtenCookies = getWrittenCookies();
       for (const cookieName of POSTBACK_COOKIES) {
-        const cookie = writtenCookies.find((value) => value.startsWith(`${cookieName}=;`));
+        const cookie = writtenCookies.find((value) => value.startsWith(`${partnerCookie(cookieName)}=;`));
         expect(cookie).toBeDefined();
         expect(cookie).toContain(EXPIRED_COOKIE_DATE);
         expect(cookie).toContain('Path=/');
@@ -217,11 +269,11 @@ describe('Partner postback service', () => {
     const sendPostbackForStoredPaymentData = async (
       data: StoredPaymentData,
       cookies: Partial<Record<string, string>> = {
-        postbackClickId: AFFILIATE_CLICK_ID,
-        postbackSubId: SUB_ID,
+        [partnerCookie('postbackClickId')]: AFFILIATE_CLICK_ID,
+        [partnerCookie('postbackSubId')]: SUB_ID,
       },
     ) => {
-      givenCookies({ postbackPartner: PARTNER_UTM_SOURCE, ...cookies });
+      givenCookies({ [partnerCookie('postbackPartner')]: PARTNER_UTM_SOURCE, ...cookies });
       givenStoredPaymentData({
         [AnalyticsStorageKey.IsFirstPurchase]: 'true',
         [AnalyticsStorageKey.CouponCode]: PARTNER_COUPON,
@@ -271,7 +323,7 @@ describe('Partner postback service', () => {
     });
 
     it('When the remembered click id was encoded, then it is reported as it came in the link', async () => {
-      await sendPostbackForStoredPaymentData({}, { postbackClickId: 'a%3Db%3Bc%20d' });
+      await sendPostbackForStoredPaymentData({}, { [partnerCookie('postbackClickId')]: 'a%3Db%3Bc%20d' });
 
       expect(getPostbackUrl(fetchMock).searchParams.get('transaction_id')).toBe('a=b;c d');
     });
@@ -312,7 +364,7 @@ describe('Partner postback service', () => {
 
       await sendPostbackForStoredPaymentData(
         { [AnalyticsStorageKey.PriceId]: ANY_CAMPAIGN_PLAN },
-        { postbackClickId: AFFILIATE_CLICK_ID },
+        { [partnerCookie('postbackClickId')]: AFFILIATE_CLICK_ID },
       );
 
       expect(fetchMock).not.toHaveBeenCalled();
@@ -346,7 +398,7 @@ describe('Partner postback service', () => {
     });
 
     it('When the purchase does not come from a collaborator with its own postback, then nothing is sent', async () => {
-      givenCookies({ postbackClickId: AFFILIATE_CLICK_ID });
+      givenCookies({ [partnerCookie('postbackClickId')]: AFFILIATE_CLICK_ID });
       givenStoredPaymentData({ [AnalyticsStorageKey.IsFirstPurchase]: 'true' });
 
       await sendPurchasePostback();
@@ -395,6 +447,62 @@ describe('Partner postback service', () => {
       expect(fetchMock).toHaveBeenCalledOnce();
     });
 
+    it('When the user has the checkouts of two collaborators open and pays in the one of the first with its coupon, then the first is reported with its own click even though the second landed last', async () => {
+      configureWithPartners({ [PARTNER_UTM_SOURCE]: PARTNER, [OTHER_PARTNER_UTM_SOURCE]: OTHER_PARTNER });
+
+      await sendPostbackForStoredPaymentData(
+        { [AnalyticsStorageKey.PriceId]: ANY_CAMPAIGN_PLAN },
+        { ...PARTNER_LANDING, ...OTHER_PARTNER_LANDING },
+      );
+
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const url = getPostbackUrl(fetchMock);
+      expect(url.origin + url.pathname).toBe('https://partner-postback.test/');
+      expect(url.searchParams.get('transaction_id')).toBe(AFFILIATE_CLICK_ID);
+    });
+
+    it('When the user has the checkouts of two collaborators open and pays in the one of the second with its coupon, then the second is reported with its own click and its own amount', async () => {
+      configureWithPartners({ [PARTNER_UTM_SOURCE]: PARTNER, [OTHER_PARTNER_UTM_SOURCE]: OTHER_PARTNER });
+
+      await sendPostbackForStoredPaymentData(
+        { [AnalyticsStorageKey.CouponCode]: OTHER_PARTNER_COUPON, [AnalyticsStorageKey.PriceId]: ANY_CAMPAIGN_PLAN },
+        OTHER_PARTNER_LANDING,
+      );
+
+      expect(fetchMock).toHaveBeenCalledOnce();
+      const url = getPostbackUrl(fetchMock);
+      expect(url.origin + url.pathname).toBe(OTHER_PARTNER_POSTBACK_URL);
+      expect(Object.fromEntries(url.searchParams)).toEqual({ click: OTHER_AFFILIATE_CLICK_ID, payout: '50' });
+    });
+
+    it('When the second collaborator link carried no click id, then the click of the first is not reported to the second and nothing is sent', async () => {
+      configureWithPartners({ [PARTNER_UTM_SOURCE]: PARTNER, [OTHER_PARTNER_UTM_SOURCE]: OTHER_PARTNER });
+
+      await sendPostbackForStoredPaymentData(
+        { [AnalyticsStorageKey.CouponCode]: OTHER_PARTNER_COUPON, [AnalyticsStorageKey.PriceId]: ANY_CAMPAIGN_PLAN },
+        { [partnerCookie('postbackPartner', OTHER_PARTNER_UTM_SOURCE)]: OTHER_PARTNER_UTM_SOURCE },
+      );
+
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(consoleWarnSpy).toHaveBeenCalledOnce();
+    });
+
+    it('When a purchase is reported, then the cookies of every collaborator are forgotten', async () => {
+      configureWithPartners({ [PARTNER_UTM_SOURCE]: PARTNER, [OTHER_PARTNER_UTM_SOURCE]: OTHER_PARTNER });
+
+      await sendPostbackForStoredPaymentData(
+        { [AnalyticsStorageKey.PriceId]: ANY_CAMPAIGN_PLAN },
+        { ...PARTNER_LANDING, ...OTHER_PARTNER_LANDING },
+      );
+
+      expectPostbackCookiesCleared();
+      for (const cookieName of POSTBACK_COOKIES) {
+        expect(getWrittenCookies()).toContainEqual(
+          expect.stringContaining(`${partnerCookie(cookieName, OTHER_PARTNER_UTM_SOURCE)}=;${EXPIRED_COOKIE_DATE}`),
+        );
+      }
+    });
+
     it('When the collaborator has no postback endpoint configured, then nothing is sent and the attribution is forgotten', async () => {
       configureWithPartners({ [PARTNER_UTM_SOURCE]: { ...PARTNER, postbackUrl: '' } });
 
@@ -436,7 +544,7 @@ describe('Partner postback service', () => {
       expectPostbackCookiesCleared();
     });
 
-    it('When the purchase does not come from a collaborator with its own postback, then no cookie is touched', async () => {
+    it('When the purchase does not come from a collaborator with its own postback, then the postback cookies are cleared anyway', async () => {
       givenCookies({});
       givenStoredPaymentData({
         [AnalyticsStorageKey.IsFirstPurchase]: 'true',
@@ -445,7 +553,8 @@ describe('Partner postback service', () => {
 
       await sendPurchasePostback();
 
-      expect(cookieSetter).not.toHaveBeenCalled();
+      expect(fetchMock).not.toHaveBeenCalled();
+      expectPostbackCookiesCleared();
     });
   });
 });
