@@ -22,6 +22,15 @@ configureAnalytics({
   recaptchaV3Key: '<recaptcha v3 site key>',
   gaId: 'G-XXXXXXX', // optional
   gaConversionTag: 'AW-XXXXXXX/XXXX', // optional
+  postbackPartners: {
+    // optional, keyed by the partner utm_source
+    PARTNER: {
+      couponCode: 'PARTNERCODE',
+      postbackUrl: process.env.PARTNER_POSTBACK_URL,
+      cpaAmountByPriceId: { price_123: 10 },
+      params: { paramToSend: 'paramCorrespondence', paramToSend: 'paramCorrespondence' },
+    },
+  },
   onError: (error) => errorService.reportError(error), // optional
 });
 ```
@@ -35,6 +44,9 @@ configureAnalytics({
 | `gaId`            | no       | Google Analytics measurement ID.                                  |
 | `gaConversionTag` | no       | Google Ads conversion tag.                                        |
 | `onError`         | no       | Called with errors from the Impact requests, for reporting.       |
+| `postbackPartners` | no      | Partners with their own postback: coupon, endpoint, agreed amount per plan and the parameters their endpoint expects. |
+
+`params` maps each parameter of the partner endpoint to the value that fills it: `affiliateClickId` and `subId` come from the partner link, `cpaAmount` from the plan bought. When a value the endpoint expects did not come in the link, the postback is skipped.
 
 The library relies on the browser globals loaded by the app (`window.gtag`, `window.dataLayer`, `window.fbq`, `window.grecaptcha`).
 
@@ -46,7 +58,8 @@ The library relies on the browser globals loaded by the app (`window.gtag`, `win
 | `metaService`, `trackLead`, `trackCheckoutStart`                         | Meta Pixel events.                                                             |
 | `trackSignUp`, `trackPaymentConversion`, `handleImpactDTCCheckout`       | Impact events.                                                                 |
 | `savePaymentDataInLocalStorage`                                          | Stores the checkout data that purchase events read after the payment.          |
-| `sendPurchaseEvents(buyer)`                                              | Sends the purchase to Meta, GA and Impact (production only).                   |
+| `sendPurchaseEvents(buyer)`                                              | Sends the purchase to Meta, GA, Impact and the partner postback (production only). |
+| `capturePostbackPartner`                                                 | Remembers the partner and the values of its link for the purchase.             |
 | `sendConversionToAPI`                                                    | Sends a conversion to the Google Sheet API.                                    |
 | `sendAddShoppersConversion`                                              | Sends a conversion to AddShoppers.                                             |
 | `clearPaymentStorage`, `AnalyticsStorageKey`, `PURCHASE_STORAGE_KEYS`    | Local storage keys used by the library and a helper to clear them.             |
